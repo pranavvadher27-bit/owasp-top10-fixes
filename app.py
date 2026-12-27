@@ -8,6 +8,7 @@ commit. Do not deploy this version anywhere.
 import sqlite3
 
 from flask import Flask, g, redirect, render_template_string, request, session
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.secret_key = "super-secret-key-123"  # hardcoded secret (flaw #5)
@@ -82,10 +83,11 @@ PAGE = """
 def register():
     if request.method == "POST":
         db = get_db()
-        # flaw #2: password stored in plain text
+        # fix #2: store a salted hash, never the plain-text password
+        hashed = generate_password_hash(request.form["password"])
         db.execute(
             "INSERT INTO users (username, password) VALUES (?, ?)",
-            (request.form["username"], request.form["password"]),
+            (request.form["username"], hashed),
         )
         db.commit()
         return redirect("/")
@@ -103,10 +105,10 @@ def login():
     password = request.form["password"]
     # fix #1: parameterized query - input is always treated as data, never as SQL
     user = db.execute(
-        "SELECT * FROM users WHERE username = ? AND password = ?",
-        (username, password),
+        "SELECT * FROM users WHERE username = ?", (username,)
     ).fetchone()
-    if user:
+    # fix #2: compare against the stored hash, not a plain-text value
+    if user and check_password_hash(user["password"], password):
         session["user_id"] = user["id"]
         session["username"] = user["username"]
     return redirect("/")
