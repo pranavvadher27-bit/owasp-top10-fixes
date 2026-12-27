@@ -101,12 +101,11 @@ def login():
     db = get_db()
     username = request.form["username"]
     password = request.form["password"]
-    # flaw #1: SQL injection - query built with string formatting
-    query = "SELECT * FROM users WHERE username = '%s' AND password = '%s'" % (
-        username,
-        password,
-    )
-    user = db.execute(query).fetchone()
+    # fix #1: parameterized query - input is always treated as data, never as SQL
+    user = db.execute(
+        "SELECT * FROM users WHERE username = ? AND password = ?",
+        (username, password),
+    ).fetchone()
     if user:
         session["user_id"] = user["id"]
         session["username"] = user["username"]
