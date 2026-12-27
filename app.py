@@ -63,8 +63,10 @@ PAGE = """
     <button type="submit">Add</button>
   </form>
   <ul>
+  {# fix #4: no |safe - Jinja2 autoescapes the content, so a note can #}
+  {# only ever appear as text, never run as a <script> on the page   #}
   {% for note in notes %}
-    <li>#{{ note['id'] }}: {{ note['content']|safe }}
+    <li>#{{ note['id'] }}: {{ note['content'] }}
       (<a href="/notes/{{ note['id'] }}">view</a>)</li>
   {% endfor %}
   </ul>
@@ -157,8 +159,9 @@ def view_note(note_id):
     ).fetchone()
     if note is None:
         return "Not found", 404
+    # fix #4: no |safe here either - same autoescaping applies
     return render_template_string(
-        "<p>Note #{{ note['id'] }} (user_id {{ note['user_id'] }}): {{ note['content']|safe }}</p>",
+        "<p>Note #{{ note['id'] }} (user_id {{ note['user_id'] }}): {{ note['content'] }}</p>",
         note=note,
     )
 
