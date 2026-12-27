@@ -1,0 +1,162 @@
+"""
+Tiny Notes app (Flask + SQLite).
+
+WARNING: this version is deliberately vulnerable. It is used as the
+starting point for a security-fix exercise and is fixed commit by
+commit. Do not deploy this version anywhere.
+"""
+import sqlite3
+
+from flask import Flask, g, redirect, render_template_string, request, session
+
+app = Flask(__name__)
+app.secret_key = "super-secret-key-123"  # hardcoded secret (flaw #5)
+app.debug = True  # debug mode left on (flaw #5)
+
+DB_PATH = "notes.db"
+
+
+def get_db():
+    db = getattr(g, "_db", None)
+    if db is None:
+        db = g._db = sqlite3.connect(DB_PATH)
+        db.row_factory = sqlite3.Row
+    return db
+
+
+@app.teardown_appcontext
+def close_db(exception=None):
+    db = getattr(g, "_db", None)
+    if db is not None:
+        db.close()
+
+
+def init_db():
+    db = sqlite3.connect(DB_PATH)
+    db.executescript(
+        """
+        DROP TABLE IF EXISTS users;
+        DROP TABLE IF EXISTS notes;
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password TEXT NOT NULL
+        );
+        CREATE TABLE notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            content TEXT NOT NULL
+        );
+        """
+    )
+    db.commit()
+    db.close()
+
+
+PAGE = """
+<h1>Notes</h1>
+{% if user %}
+  <p>Logged in as {{ user }} (<a href="/logout">logout</a>)</p>
+  <form method="post" action="/notes">
+    <input name="content" placeholder="New note">
+    <button type="submit">Add</button>
+  </form>
+  <ul>
+  {% for note in notes %}
+    <li>#{{ note['id'] }}: {{ note['content']|safe }}
+      (<a href="/notes/{{ note['id'] }}">view</a>)</li>
+  {% endfor %}
+  </ul>
+{% else %}
+  <form method="post" action="/login">
+    <input name="username" placeholder="Username">
+    <input name="password" type="password" placeholder="Password">
+    <button type="submit">Log in</button>
+  </form>
+  <p><a href="/register">Register</a></p>
+{% endif %}
+"""
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "POST":
+        db = get_db()
+        # flaw #2: password stored in plain text
+        db.execute(
+            "INSERT INTO users (username, password) VALUES (?, ?)",
+            (request.form["username"], request.form["password"]),
+        )
+        db.commit()
+        return redirect("/")
+    return """<form method="post">
+        <input name="username" placeholder="Username">
+        <input name="password" type="password" placeholder="Password">
+        <button type="submit">Register</button>
+        </form>"""
+
+
+@app.route("/login", methods=["POST"])
+def login():
+    db = get_db()
+    username = request.form["username"]
+    password = request.form["password"]
+    # flaw #1: SQL injection - query built with string formatting
+    query = "SELECT * FROM users WHERE username = '%s' AND password = '%s'" % (
+        username,
+        password,
+    )
+    user = db.execute(query).fetchone()
+    if user:
+        session["user_id"] = user["id"]
+        session["username"] = user["username"]
+    return redirect("/")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect("/")
+
+
+@app.route("/")
+def index():
+    db = get_db()
+    user_id = session.get("user_id")
+    notes = []
+    if user_id:
+        notes = db.execute("SELECT * FROM notes WHERE user_id = ?", (user_id,)).fetchall()
+    return render_template_string(PAGE, user=session.get("username"), notes=notes)
+
+
+@app.route("/notes", methods=["POST"])
+def add_note():
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect("/")
+    db = get_db()
+    # flaw #4: note content rendered with |safe later -> stored XSS
+    db.execute(
+        "INSERT INTO notes (user_id, content) VALUES (?, ?)",
+        (user_id, request.form["content"]),
+    )
+    db.commit()
+    return redirect("/")
+
+
+@app.route("/notes/<int:note_id>")
+def view_note(note_id):
+    db = get_db()
+    # flaw #3: IDOR - no check that the note belongs to the logged-in user
+    note = db.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+    if note is None:
+        return "Not found", 404
+    return render_template_string(
+        "<p>Note #{{ note['id'] }} (user_id {{ note['user_id'] }}): {{ note['content']|safe }}</p>",
+        note=note,
+    )
+
+
+if __name__ == "__main__":
+    init_db()
+    app.run(debug=True)
