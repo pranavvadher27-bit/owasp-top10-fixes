@@ -147,9 +147,14 @@ def add_note():
 
 @app.route("/notes/<int:note_id>")
 def view_note(note_id):
+    user_id = session.get("user_id")
+    if not user_id:
+        return "Not found", 404
     db = get_db()
-    # flaw #3: IDOR - no check that the note belongs to the logged-in user
-    note = db.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+    # fix #3: only return the note if it belongs to the logged-in user
+    note = db.execute(
+        "SELECT * FROM notes WHERE id = ? AND user_id = ?", (note_id, user_id)
+    ).fetchone()
     if note is None:
         return "Not found", 404
     return render_template_string(
