@@ -1,18 +1,22 @@
 """
 Tiny Notes app (Flask + SQLite).
 
-WARNING: this version is deliberately vulnerable. It is used as the
-starting point for a security-fix exercise and is fixed commit by
-commit. Do not deploy this version anywhere.
+Security-fix exercise: the first commit in this repo is a deliberately
+vulnerable version; each later commit fixes one OWASP Top 10 flaw.
+This file is the final, fixed version.
 """
+import os
+import secrets
 import sqlite3
 
 from flask import Flask, g, redirect, render_template_string, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.secret_key = "super-secret-key-123"  # hardcoded secret (flaw #5)
-app.debug = True  # debug mode left on (flaw #5)
+# fix #5: no hardcoded secret, and debug mode follows an env var
+# (so it defaults to OFF and must be explicitly turned on for local dev)
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.debug = os.environ.get("FLASK_DEBUG") == "1"
 
 DB_PATH = "notes.db"
 
@@ -168,4 +172,5 @@ def view_note(note_id):
 
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True)
+    # fix #5: debug comes from FLASK_DEBUG (off by default), never hardcoded on
+    app.run(debug=app.debug)
